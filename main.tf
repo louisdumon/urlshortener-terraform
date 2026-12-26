@@ -43,6 +43,16 @@ resource "hcloud_ssh_key" "main" {
   name       = "my-ssh-key"
   public_key = file("~/.ssh/id_ed25519.pub") # Ajoute la clé ssh locale aux clés autorisées sur le serveur
 }
+
+resource "hcloud_volume" "db" {
+  name      = "volume_db"
+  size      = 10
+  format    = "ext4"
+  location	= "hel1"
+  lifecycle {
+	prevent_destroy = true # permet d'éviter un destroy et de forcer à utiliser -replace
+  }
+}
 resource "hcloud_server" "server" {
 	name = "coolhostname"
 	image = "debian-12"
@@ -59,9 +69,15 @@ resource "hcloud_server" "server" {
 		domain = var.domain,
 		ssh_gh_to_server_pub = trimspace(tls_private_key.ssh_gh_to_server.public_key_openssh),
 		repo_owner = var.repo_owner,
-		repo_infra = var.repo_infra
+		repo_infra = var.repo_infra,
+		volume_device = hcloud_volume.db.linux_device
 	})
 }
+resource "hcloud_volume_attachment" "db" { # on attach après car on doit passer l'id du volume au init.sh
+  volume_id = hcloud_volume.db.id
+  server_id = hcloud_server.server.id
+}
+
 
 # Gandi
 provider "gandi" {

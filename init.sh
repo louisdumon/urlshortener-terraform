@@ -31,16 +31,24 @@ ssh-keyscan github.com >> /root/.ssh/known_hosts
 # Clé pour que github mette à jour l'infra quand un commit est fait
 echo 'restrict,command="/root/${repo_infra}/deploy.sh" ${ssh_gh_to_server_pub}' >> /root/.ssh/authorized_keys
 
-# Pull l'infra, setup initial et lancement
+# Infra
 cd ~
 git clone git@github.com:${repo_owner}/${repo_infra}.git
 cd ${repo_infra}
+### .env
 cat << EOF >> .env
 DOMAIN="${domain}"
 POSTGRES_USER="${postgres_user}"
 POSTGRES_DB="${postgres_db}"
 PGPORT="${postgres_port}"
 EOF
+### secrets
 mkdir -p secrets
 echo ${postgres_password} > secrets/postgres_password
+
+### volume
+while [ ! -e ${volume_device} ]; do sleep 1; done
+mkdir -p postgre_data
+mount "${volume_device}" postgre_data
+
 make up
