@@ -1,7 +1,7 @@
 #!/bin/bash
 sudo apt remove $(dpkg --get-selections docker.io docker-compose docker-doc docker-buildx podman-docker containerd runc | cut -f1) -y
 
-# Install docker
+# Installation docker, make, git
 sudo apt update
 sudo apt install ca-certificates curl -y
 sudo install -m 0755 -d /etc/apt/keyrings
@@ -16,26 +16,25 @@ Architectures: $(dpkg --print-architecture)
 Signed-By: /etc/apt/keyrings/docker.asc
 EOF
 sudo apt update -y
-sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin -y
+sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin git make -y
 
-# Install git
-sudo apt install git -y
+# Ajout des clés et tokens
 
-# Pulling shortener image
-echo "${ghcr_token}" | docker login ghcr.io -u louisdumon --password-stdin
-docker pull ghcr.io/louisdumon/shortener:62e4eff89a56d62190c93e0de470c8cebf3b219c
+# Clé GHCR
+echo "${token_ghcr_pull}" | docker login ghcr.io -u louisdumon --password-stdin
 
-# Deploy key
-echo "${deploy_key}" > ~/.ssh/id_ed25519
+# Clé pour pull l'infra
+echo "${ssh_github_pull}" > ~/.ssh/id_ed25519
 chmod 600 ~/.ssh/id_ed25519
 ssh-keyscan github.com >> /root/.ssh/known_hosts
 
-# Pull l'infra
-cd ~
-git clone git@github.com:louisdumon/urlshortener-infra.git
-cd urlshortener-infra
+# Clé pour que github mette à jour l'infra quand un commit est fait
+echo 'restrict,command="/root/${repo_infra}/deploy.sh" ${ssh_gh_to_server_pub}' >> /root/.ssh/authorized_keys
 
-## .env et password
+# Pull l'infra, setup initial et lancement
+cd ~
+git clone git@github.com:${repo_owner}/${repo_infra}.git
+cd ${repo_infra}
 cat << EOF >> .env
 DOMAIN="${domain}"
 POSTGRES_USER="${postgres_user}"
@@ -44,7 +43,4 @@ PGPORT="${postgres_port}"
 EOF
 mkdir -p secrets
 echo ${postgres_password} > secrets/postgres_password
-
-docker compose up
-
-
+make up

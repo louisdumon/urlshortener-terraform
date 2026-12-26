@@ -8,48 +8,95 @@ terraform {
       version = "~> 2.3.0"
       source   = "go-gandi/gandi"
     }
+	github = {
+	  version = "~> 6.13.0"
+	  source = "integrations/github"
+	}
+	tls = {
+	  source  = "hashicorp/tls"
+	  version = "~> 4.4"
+	}
   }
 }
 
 
 # Variables
-variable "hcloud_token" { sensitive = true }
-variable "gandi_token" { sensitive = true }
-variable "ghcr_token" { sensitive = true }
+variable "token_hetzner" { sensitive = true }
+variable "token_gandi" { sensitive = true }
+variable "token_ghcr_pull" { sensitive = true } # Permet l'accès à ghcr pour pull l'image urlshortener
+variable "token_github_actions" { sensitive = true } # Permet l'envoi du host et ssh key a urlshortener-infra
 variable "postgres_user" {}
 variable "postgres_db" {}
 variable "postgres_port" {}
 variable "postgres_password" { sensitive = true }
 variable "domain" {}
+variable "repo_infra" {}
+variable "repo_owner" {}
 
-provider "hcloud" { token = var.hcloud_token }
+resource "tls_private_key" "ssh_gh_to_server" {
+  algorithm = "ED25519"
+}
+
+# Hetzner
+provider "hcloud" { token = var.token_hetzner }
 resource "hcloud_ssh_key" "main" {
   name       = "my-ssh-key"
-  public_key = file("~/.ssh/id_ed25519.pub")
+  public_key = file("~/.ssh/id_ed25519.pub") # Ajoute la clé ssh locale aux clés autorisées sur le serveur
 }
-resource "hcloud_server" "my_server" {
+resource "hcloud_server" "server" {
 	name = "coolhostname"
 	image = "debian-12"
 	server_type = "cpx02"
 	location = "hel1"
 	ssh_keys = [hcloud_ssh_key.main.id]
-	user_data = templatefile("./init.sh", {ghcr_token = var.ghcr_token, deploy_key = file("~/.ssh/terraform_shortener"), postgres_user = var.postgres_user, postgres_db = var.postgres_db, postgres_port = var.postgres_port, postgres_password = var.postgres_password, domain = var.domain})
+	user_data = templatefile("./init.sh", {
+		token_ghcr_pull = var.token_ghcr_pull,
+		ssh_github_pull = file("~/.ssh/terraform_shortener"),
+		postgres_user = var.postgres_user,
+		postgres_db = var.postgres_db,
+		postgres_port = var.postgres_port,
+		postgres_password = var.postgres_password,
+		domain = var.domain,
+		ssh_gh_to_server_pub = trimspace(tls_private_key.ssh_gh_to_server.public_key_openssh),
+		repo_owner = var.repo_owner,
+		repo_infra = var.repo_infra
+	})
 }
 
+# Gandi
 provider "gandi" {
- 	personal_access_token = var.gandi_token
+ 	personal_access_token = var.token_gandi
 }
 resource "gandi_livedns_record" "panel" {
 	zone = var.domain
 	name = "panel"
 	ttl = 300
 	type = "A"
-	values = [hcloud_server.my_server.ipv4_address]
+	values = [hcloud_server.server.ipv4_address]
 }
 resource "gandi_livedns_record" "short" {
 	zone = var.domain
 	name = "short"
 	ttl = 300
 	type = "A"
-	values = [hcloud_server.my_server.ipv4_address]
+	values = [hcloud_server.server.ipv4_address]
+}
+
+
+# Github
+provider "github" {
+  owner = var.repo_owner
+  token = var.token_github_actions
+}
+### urlshortener-infra possède une github action qui pull et docker compose up le repo sur le serveur quand je commit une nouvelle version
+### il faut lui fournir une clé ssh et l'ip du serveur pour qu'il s'y connecte et effectue les actions
+resource "github_actions_variable" "deploy_host" {
+  repository    = var.repo_infra
+  variable_name = "DEPLOY_HOST"
+  value         = hcloud_server.server.ipv4_address
+}
+resource "github_actions_secret" "ssh_gh_to_server" {
+  repository  = var.repo_infra
+  secret_name = "DEPLOY_SSH_KEY"
+  value       = tls_private_key.ssh_gh_to_server.private_key_openssh
 }

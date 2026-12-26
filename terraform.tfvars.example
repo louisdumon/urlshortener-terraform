@@ -1,8 +1,13 @@
-hcloud_token = ""
-gandi_token = ""
-ghcr_token = ""
+token_hetzner = ""
+token_gandi = ""
+token_ghcr_pull = ""
+token_github_actions = ""
+
 postgres_user = "postgres"
 postgres_db = "postgres"
 postgres_port = "5432"
 postgres_password = ""
+
 domain = ""
+repo_owner = ""
+repo_infra = ""
