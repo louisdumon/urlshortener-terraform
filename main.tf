@@ -36,6 +36,9 @@ variable "repo_owner" {}
 resource "tls_private_key" "ssh_gh_to_server" {
   algorithm = "ED25519"
 }
+resource "tls_private_key" "ssh_server_to_gh" {
+  algorithm = "ED25519"
+}
 
 # Hetzner
 provider "hcloud" { token = var.token_hetzner }
@@ -50,10 +53,11 @@ resource "hcloud_volume" "db" {
   format    = "ext4"
   location	= "hel1"
   lifecycle {
-	prevent_destroy = true # permet d'éviter un destroy et de forcer à utiliser -replace
+	prevent_destroy = false # en true permet d'éviter un destroy et de forcer à utiliser -replace
   }
 }
 resource "hcloud_server" "server" {
+	depends_on = [github_repository_deploy_key.server_to_gh]
 	name = "coolhostname"
 	image = "debian-12"
 	server_type = "cpx02"
@@ -61,7 +65,7 @@ resource "hcloud_server" "server" {
 	ssh_keys = [hcloud_ssh_key.main.id]
 	user_data = templatefile("./init.sh", {
 		token_ghcr_pull = var.token_ghcr_pull,
-		ssh_github_pull = file("~/.ssh/terraform_shortener"),
+		ssh_server_to_gh = tls_private_key.ssh_server_to_gh.private_key_openssh,
 		postgres_user = var.postgres_user,
 		postgres_db = var.postgres_db,
 		postgres_port = var.postgres_port,
@@ -83,16 +87,9 @@ resource "hcloud_volume_attachment" "db" { # on attach après car on doit passer
 provider "gandi" {
  	personal_access_token = var.token_gandi
 }
-resource "gandi_livedns_record" "panel" {
+resource "gandi_livedns_record" "urlshortener" {
 	zone = var.domain
-	name = "panel"
-	ttl = 300
-	type = "A"
-	values = [hcloud_server.server.ipv4_address]
-}
-resource "gandi_livedns_record" "short" {
-	zone = var.domain
-	name = "short"
+	name = "urlshortener"
 	ttl = 300
 	type = "A"
 	values = [hcloud_server.server.ipv4_address]
@@ -115,4 +112,10 @@ resource "github_actions_secret" "ssh_gh_to_server" {
   repository  = var.repo_infra
   secret_name = "DEPLOY_SSH_KEY"
   value       = tls_private_key.ssh_gh_to_server.private_key_openssh
+}
+resource "github_repository_deploy_key" "server_to_gh" {
+  repository = var.repo_infra
+  title      = "server_to_gh"
+  key        = trimspace(tls_private_key.ssh_server_to_gh.public_key_openssh)
+  read_only  = true
 }

@@ -24,7 +24,7 @@ sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin dock
 echo "${token_ghcr_pull}" | docker login ghcr.io -u louisdumon --password-stdin
 
 # Clé pour pull l'infra
-echo "${ssh_github_pull}" > ~/.ssh/id_ed25519
+echo "${ssh_server_to_gh}" > ~/.ssh/id_ed25519
 chmod 600 ~/.ssh/id_ed25519
 ssh-keyscan github.com >> /root/.ssh/known_hosts
 
