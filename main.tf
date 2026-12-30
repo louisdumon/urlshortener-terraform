@@ -17,6 +17,13 @@ terraform {
 	  version = "~> 4.4"
 	}
   }
+  backend "s3" {
+    bucket       = "urlshortener-terraform-tfstate"
+    key          = "terraform.tfstate"
+    region       = "eu-north-1"
+    encrypt      = true
+    use_lockfile = true   # S3 native state locking
+  }
 }
 
 
