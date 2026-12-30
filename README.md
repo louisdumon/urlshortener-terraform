@@ -13,9 +13,9 @@
 
 <img src="./docs/titles/choix.svg" width="100%" alt="Choix">
 
-- Le volume est attaché après la création du serveur parce que `init.sh` a besoin de son id
+- Le volume est attaché après la création du serveur parce que `init.sh` a besoin de son id, puis attaché
 - Les tokens et le mot de passe postgres sont des variables `sensitive`, ils n'apparaissent pas dans le plan
-- Le `tfstate` et les `tfvars` restent en local et sont dans le `.gitignore` : le state contient les secrets en clair
-- `init.sh` installe docker, make et git au premier démarrage du serveur
+- Le `tfstate` est hébergé sur un bucket S3 aws (il contient les secrets en clair), les `tfvars` restent en local et sont dans le `.gitignore`
+- `init.sh` installe docker, make et git au premier démarrage du serveur, puis clone [urlshortener-infra](https://github.com/louisdumon/urlshortener-infra) et lance l'application
 
 Le projet complet est présenté dans [urlshortener-infra](https://github.com/louisdumon/urlshortener-infra).
