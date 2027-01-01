@@ -48,7 +48,7 @@ echo ${postgres_password} > secrets/postgres_password
 
 ### volume
 while [ ! -e ${volume_device} ]; do sleep 1; done
-mkdir -p postgre_data
-mount "${volume_device}" postgre_data
+mkdir -p data
+mount "${volume_device}" data
 
 make up

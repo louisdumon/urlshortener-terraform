@@ -60,7 +60,7 @@ resource "hcloud_volume" "db" {
   format    = "ext4"
   location	= "hel1"
   lifecycle {
-	prevent_destroy = false # en true permet d'éviter un destroy et de forcer à utiliser -replace
+	prevent_destroy = true # en true permet d'éviter un destroy et de forcer à utiliser -replace
   }
 }
 resource "hcloud_server" "server" {
