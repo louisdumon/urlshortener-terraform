@@ -1,42 +1,53 @@
 terraform {
+  required_version = "1.17.3"
   required_providers {
     hcloud = {
       source  = "hetznercloud/hcloud"
       version = "1.72.0"
     }
-	gandi = {
+    gandi = {
       version = "~> 2.3.0"
-      source   = "go-gandi/gandi"
+      source  = "go-gandi/gandi"
     }
-	github = {
-	  version = "~> 6.13.0"
-	  source = "integrations/github"
-	}
-	tls = {
-	  source  = "hashicorp/tls"
-	  version = "~> 4.4"
-	}
+    github = {
+      version = "~> 6.13.0"
+      source  = "integrations/github"
+    }
+    tls = {
+      source  = "hashicorp/tls"
+      version = "~> 4.4"
+    }
   }
-  backend "s3" {
-    bucket       = "urlshortener-terraform-tfstate"
-    key          = "terraform.tfstate"
-    region       = "eu-north-1"
-    encrypt      = true
-    use_lockfile = true   # S3 native state locking
+  cloud {
+    organization = "louisdumon"
+
+    workspaces {
+      name = "urlshortener"
+    }
   }
 }
 
+data "hcloud_image" "debian" {
+  name              = "debian-12"
+  with_architecture = "x86"
+}
 
 # Variables
 variable "token_hetzner" { sensitive = true }
 variable "token_gandi" { sensitive = true }
-variable "token_ghcr_pull" { sensitive = true } # Permet l'accès à ghcr pour pull l'image urlshortener
+variable "token_ghcr_pull" { sensitive = true }      # Permet l'accès à ghcr pour pull l'image urlshortener
 variable "token_github_actions" { sensitive = true } # Permet l'envoi du host et ssh key a urlshortener-infra
 variable "postgres_user" {}
 variable "postgres_db" {}
 variable "postgres_port" {}
 variable "postgres_password" { sensitive = true }
-variable "domain" {}
+variable "domain" {
+  type = string
+  validation {
+    condition     = !startswith(var.domain, "http")
+    error_message = "Only the domain"
+  }
+}
 variable "repo_infra" {}
 variable "repo_owner" {}
 
@@ -50,39 +61,42 @@ resource "tls_private_key" "ssh_server_to_gh" {
 # Hetzner
 provider "hcloud" { token = var.token_hetzner }
 resource "hcloud_ssh_key" "main" {
-  name       = "my-ssh-key"
-  public_key = file("~/.ssh/id_ed25519.pub") # Ajoute la clé ssh locale aux clés autorisées sur le serveur
+  for_each = {
+    ecole = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG5RpbtVBHJ8tiNRTKAMbhOHdZEh66z+lsRL0NZrF/54 neguentropique@proton.me"
+  }
+  name       = each.key
+  public_key = each.value # Ajoute la clé ssh locale aux clés autorisées sur le serveur
 }
 
 resource "hcloud_volume" "db" {
-  name      = "volume_db"
-  size      = 10
-  format    = "ext4"
-  location	= "hel1"
+  name     = "volume_db"
+  size     = 10
+  format   = "ext4"
+  location = "hel1"
   lifecycle {
-	prevent_destroy = true # en true permet d'éviter un destroy et de forcer à utiliser -replace
+    prevent_destroy = true # en true permet d'éviter un destroy et de forcer à utiliser -replace
   }
 }
 resource "hcloud_server" "server" {
-	depends_on = [github_repository_deploy_key.server_to_gh]
-	name = "coolhostname"
-	image = "debian-12"
-	server_type = "cpx02"
-	location = "hel1"
-	ssh_keys = [hcloud_ssh_key.main.id]
-	user_data = templatefile("./init.sh", {
-		token_ghcr_pull = var.token_ghcr_pull,
-		ssh_server_to_gh = tls_private_key.ssh_server_to_gh.private_key_openssh,
-		postgres_user = var.postgres_user,
-		postgres_db = var.postgres_db,
-		postgres_port = var.postgres_port,
-		postgres_password = var.postgres_password,
-		domain = var.domain,
-		ssh_gh_to_server_pub = trimspace(tls_private_key.ssh_gh_to_server.public_key_openssh),
-		repo_owner = var.repo_owner,
-		repo_infra = var.repo_infra,
-		volume_device = hcloud_volume.db.linux_device
-	})
+  depends_on  = [github_repository_deploy_key.server_to_gh]
+  name        = "coolhostname"
+  image       = "debian-12"
+  server_type = "cpx02"
+  location    = "hel1"
+  ssh_keys    = [for key in hcloud_ssh_key.main : key.id]
+  user_data = templatefile("./init.sh", {
+    token_ghcr_pull      = var.token_ghcr_pull,
+    ssh_server_to_gh     = tls_private_key.ssh_server_to_gh.private_key_openssh,
+    postgres_user        = var.postgres_user,
+    postgres_db          = var.postgres_db,
+    postgres_port        = var.postgres_port,
+    postgres_password    = var.postgres_password,
+    domain               = var.domain,
+    ssh_gh_to_server_pub = trimspace(tls_private_key.ssh_gh_to_server.public_key_openssh),
+    repo_owner           = var.repo_owner,
+    repo_infra           = var.repo_infra,
+    volume_device        = hcloud_volume.db.linux_device
+  })
 }
 resource "hcloud_volume_attachment" "db" { # on attach après car on doit passer l'id du volume au init.sh
   volume_id = hcloud_volume.db.id
@@ -92,16 +106,14 @@ resource "hcloud_volume_attachment" "db" { # on attach après car on doit passer
 
 # Gandi
 provider "gandi" {
- 	personal_access_token = var.token_gandi
-}
-resource "gandi_livedns_record" "urlshortener" {
-	zone = var.domain
-	name = "urlshortener"
-	ttl = 300
-	type = "A"
-	values = [hcloud_server.server.ipv4_address]
+  personal_access_token = var.token_gandi
 }
 
+module "dns" {
+  source = "./modules/dns/"
+  domain = var.domain
+  ip     = hcloud_server.server.ipv4_address
+}
 
 # Github
 provider "github" {
